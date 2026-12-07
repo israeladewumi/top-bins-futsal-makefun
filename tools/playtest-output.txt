@@ -1,0 +1,145 @@
+PASS full-time reached phase=fulltime clock=81.7
+PASS clock ended the match clock=81.7 reason=first-to-five
+PASS goals registered scorers=7 score=5-2
+PASS score matches scorers score=5-2 scorers=7
+PASS shots were taken shots=27+3
+PASS possession tracked possession=57/43
+  event MATCH_START
+  event TACKLE_WON
+  event RETURN_PASS
+  event FOUL
+  event SHOT team=0 power=0.71 zone=top bins
+  event SAVE_CLOSE
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=near post
+  event SAVE_CLOSE
+  event SHOT team=0 power=0.71 zone=top bins
+  event SAVE_CLOSE
+  event TACKLE_WON
+  event FOUL
+  event TACKLE_WON
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=top bins
+  event SAVE_CLOSE
+  event TACKLE_WON
+  event TACKLE_WON
+  event SHOT team=1 power=0.77 zone=top bins
+  event GOAL team=1 scorer=D. Silva minute=4 label=top bins score=0-1
+  event SHOT team=0 power=0.71 zone=near post
+  event SAVE_CLOSE
+  event TACKLE_WON
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=top bins
+  event GOAL team=0 scorer=K. Boateng minute=5 label=top bins score=1-1
+  event TACKLE_WON
+  event TACKLE_WON
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=top bins
+  event GOAL team=0 scorer=J. Alvarez minute=6 label=top bins score=2-1
+  event TACKLE_WON
+  event TACKLE_WON
+  event TACKLE_WON
+  event TACKLE_WON
+  event TACKLE_WON
+  event ONE_TWO
+  event SHOT team=0 power=0.71 zone=far post
+  event SAVE_CLOSE
+  event TACKLE_WON
+  event TACKLE_WON
+  event SHOT team=1 power=0.77 zone=near post
+  event GOAL team=1 scorer=L. Haddad minute=7 label=near post score=2-2
+  event SHOT team=0 power=0.71 zone=top bins
+  event SAVE_CLOSE
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=top bins
+  event SAVE_CLOSE
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=far post
+  event GOAL team=0 scorer=A. Mensah minute=8 label=far post score=3-2
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=top bins
+  event SAVE_CLOSE
+  event FOUL
+  event TACKLE_WON
+  event FOUL
+  event FOUL
+  event SHOT team=0 power=0.71 zone=top bins
+  event BLOCK
+  event TACKLE_WON
+  event TACKLE_WON
+  event TACKLE_WON
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=far post
+  event SAVE_CLOSE
+  event TACKLE_WON
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=top bins
+  event BLOCK
+  event FOUL
+  event TACKLE_WON
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=top bins
+  event SAVE_CLOSE
+  event TACKLE_WON
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=far post
+  event SAVE_CLOSE
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=top bins
+  event SAVE_CLOSE
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=top bins
+  event SAVE_CLOSE
+  event FOUL
+  event SHOT team=0 power=0.71 zone=far post
+  event SAVE_CLOSE
+  event SHOT team=0 power=0.71 zone=top bins
+  event POST
+  event FOUL
+  event SHOT team=1 power=0.75 zone=top bins
+  event BLOCK
+  event TACKLE_WON
+  event TACKLE_WON
+  event FOUL
+  event SHOT team=0 power=0.71 zone=top bins
+  event GOAL team=0 scorer=J. Alvarez minute=15 label=top bins score=4-2
+  event TACKLE_WON
+  event TACKLE_WON
+  event RETURN_PASS
+  event FOUL
+  event SHOT team=0 power=0.71 zone=near post
+  event SAVE_CLOSE
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=top bins
+  event SAVE_CLOSE
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=top bins
+  event POST
+  event TACKLE_WON
+  event TACKLE_WON
+  event TACKLE_WON
+  event SHOT team=0 power=0.71 zone=far post
+  event SAVE_CLOSE
+  event TACKLE_WON
+  event FOUL
+  event SHOT team=0 power=0.71 zone=top bins
+  event GOAL team=0 scorer=A. Mensah minute=19 label=top bins score=5-2
+  event FULLTIME score=5-2 reason=first-to-five
+PASS deterministic rerun score=5-2
+PASS amateur match ends score=5-2 reason=first-to-five
+PASS amateur goals scored scorers=7
+  goal 6' K. Boateng - top bins
+  goal 9' M. Petrov - top bins
+  goal 10' S. Wright - top bins
+  goal 11' A. Mensah - top bins
+  goal 12' A. Mensah - top bins
+  goal 15' R. Mensah - top bins
+  goal 17' J. Alvarez - top bins
+PASS 5-a-side SQUAD_SIZE=5
+PASS 2 halves of 90s HALVES=2 HALF_SECONDS=90
+PASS 6 shot zones zones=6
+PASS 3 formations formations=1-2-1 Diamond, 2-2, 3-1
+PASS 3 difficulty tiers tiers=Amateur, Pro, Legend
+PASS 3 celebrations celebrations=Knee slide, Arms-wide run, Team huddle
+PASS first to 5 WIN_GOALS=5
+PLAYTEST ALL PASS
