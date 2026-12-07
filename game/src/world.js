@@ -431,7 +431,7 @@ export function createWorld(random) {
       score: [...state.score],
     };
     state.crowd = 1;
-    setTicker(commentaryForGoal(random, scorer.name));
+    setTicker(commentaryForGoal(random, scorer.name, shot));
     logEvent(`GOAL team=${scoringTeam} scorer=${scorer.name} minute=${broadcastMinute()} label=${label} score=${state.score[0]}-${state.score[1]}`);
     ball.shot = null;
     state.phase = 'goal';
@@ -623,7 +623,7 @@ export function createWorld(random) {
           if (ball.shot) {
             state.stats[ball.shot.team].onTarget += 1;
             ball.shot = null;
-            setTicker(commentaryForMiss(random, true));
+            setTicker(commentaryForMiss(random, 'post'));
             logEvent('POST');
           }
           ball.x += ball.vx * dt * 2;
@@ -654,13 +654,15 @@ export function createWorld(random) {
         return;
       }
       if (inMouth && ball.z > GOAL.barHeight) {
-        setTicker(commentaryForMiss(random, false));
+        setTicker(commentaryForMiss(random, 'over'));
         logEvent('OVER_BAR');
         ball.shot = null;
         beginRestart(defendingTeam, defendingTeam === 0 ? COURT.x + 60 : COURT.x + COURT.width - 60, centreY, 'goal-kick');
         return;
       }
       // Wide of the post: goal kick, unless it was on target height-wise.
+      setTicker(commentaryForMiss(random, 'wide'));
+      logEvent('WIDE');
       ball.shot = null;
       beginRestart(defendingTeam, defendingTeam === 0 ? COURT.x + 60 : COURT.x + COURT.width - 60, centreY, 'goal-kick');
       return;

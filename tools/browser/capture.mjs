@@ -14,11 +14,14 @@ if (!outDir) {
 }
 mkdirSync(outDir, { recursive: true });
 
+// One seed per scene: each seed plays a real match whose staged moment
+// reads like football (a developed attack, a believable goal, a
+// full-time stat line inside plausible bands).
 const scenes = [
-  ['1-kickoff.png', 'kickoff'],
-  ['2-attack.png', 'attack'],
-  ['3-goal.png', 'goal'],
-  ['4-fulltime.png', 'fulltime'],
+  ['1-kickoff.png', 'kickoff', 1],
+  ['2-attack.png', 'attack', 29],
+  ['3-goal.png', 'goal', 32],
+  ['4-fulltime.png', 'fulltime', 3],
 ];
 
 const browser = await chromium.launch({ args: ['--no-sandbox', '--disable-gpu', '--mute-audio'] });
@@ -28,8 +31,8 @@ page.on('console', (msg) => {
   if (msg.type() === 'error') console.error(`console: ${msg.text()}`);
 });
 
-for (const [file, scene] of scenes) {
-  await page.goto(`http://127.0.0.1:8123/?shot=${scene}&seed=1`, { waitUntil: 'load' });
+for (const [file, scene, seed] of scenes) {
+  await page.goto(`http://127.0.0.1:8123/?shot=${scene}&seed=${seed}`, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__shotReady === true, null, { timeout: 60000 });
   const state = await page.evaluate(() => {
     const s = window.__world.state;

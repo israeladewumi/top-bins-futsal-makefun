@@ -59,7 +59,9 @@ export function createRenderer(canvas) {
     // that bounce when the crowd value spikes after a goal.
     ctx.fillStyle = '#173a5e';
     ctx.fillRect(0, 96, CANVAS.width, 26);
-    ctx.fillRect(0, COURT.y + COURT.height + 4, CANVAS.width, 22);
+    // The bottom board carries two stacked rows, momentum over the hook
+    // line, and runs down to meet the ticker strip.
+    ctx.fillRect(0, COURT.y + COURT.height + 4, CANVAS.width, 30);
     const bounce = state.crowd * 5;
     for (let i = 0; i < 90; i += 1) {
       const x = 14 + i * 14.2;
@@ -290,14 +292,15 @@ export function createRenderer(canvas) {
     text(`Shots ${s1.shots} (${s1.onTarget} on)`, 980, 36, 14, '#dbeafe', 'right', '600');
     text(`Possession ${world.possessionPercent(1)}%`, 980, 62, 14, '#dbeafe', 'right', '600');
 
-    // Momentum bar in the strip below the court, above the hook line.
+    // Momentum bar on its own row below the court. The hook line sits on
+    // the row beneath it, clear of the bar and its label.
     const barX = 470;
     const barW = 340;
     ctx.fillStyle = TEAMS[1].shirt;
-    ctx.fillRect(barX, 659, barW, 7);
+    ctx.fillRect(barX, 659, barW, 6);
     ctx.fillStyle = TEAMS[0].shirt;
-    ctx.fillRect(barX, 659, barW * state.momentum, 7);
-    text('MOMENTUM', barX - 10, 663, 10, '#bcd6f2', 'right', '800');
+    ctx.fillRect(barX, 659, barW * state.momentum, 6);
+    text('MOMENTUM', barX - 10, 662, 10, '#bcd6f2', 'right', '800');
   }
 
   function drawShotAim(state) {
@@ -322,7 +325,6 @@ export function createRenderer(canvas) {
     ctx.beginPath();
     ctx.arc(goalX, zoneY, 17, 0, Math.PI * 2);
     ctx.stroke();
-    text(zone.label.toUpperCase(), goalX - 8, zoneY - 30, 14, '#ffd94d', 'right', '800');
     // All six zones faintly marked so the choice reads at a glance.
     ctx.fillStyle = 'rgba(255,255,255,0.35)';
     for (const z of SHOT_ZONES) {
@@ -344,6 +346,24 @@ export function createRenderer(canvas) {
     ctx.fillStyle = '#ffd94d';
     ctx.fillRect(mx, my, mw * state.charge.value, 10);
     text('POWER', mx + mw / 2, my + 20, 10, '#ffffff', 'center', '800');
+  }
+
+  // The aimed zone's name, drawn after the players so it always reads.
+  // The backing pill sits on the court side of the goal, clear of the
+  // keeper's home and dive arc, above lower zones and below upper zones.
+  function drawShotLabel(state) {
+    if (!state.charge.active) return;
+    const goalX = attackGoalX(state, 0);
+    const centreY = goalCentreY();
+    const zone = state.charge.zone;
+    const zoneY = centreY + zone.across * GOAL.mouth;
+    const label = zone.label.toUpperCase();
+    const labelY = zoneY + (zone.across > 0 ? 34 : -34);
+    ctx.font = '800 14px system-ui, sans-serif';
+    const boxW = ctx.measureText(label).width + 20;
+    const boxX = goalX > CANVAS.width / 2 ? goalX - 52 - boxW : goalX + 52;
+    panel(boxX, labelY - 13, boxW, 26, 8);
+    text(label, boxX + boxW / 2, labelY, 14, '#ffd94d', 'center', '800');
   }
 
   function drawGoalBanner(state) {
@@ -370,9 +390,9 @@ export function createRenderer(canvas) {
 
   function drawTicker(state) {
     ctx.fillStyle = 'rgba(10,24,40,0.92)';
-    ctx.fillRect(0, 686, CANVAS.width, 34);
-    text(state.ticker.text, 640, 703, 16, '#ffffff', 'center', '600');
-    text(HOOK_LINE, 640, 672, 12, '#bcd6f2', 'center', '600');
+    ctx.fillRect(0, 688, CANVAS.width, 32);
+    text(state.ticker.text, 640, 704, 16, '#ffffff', 'center', '600');
+    text(HOOK_LINE, 640, 678, 12, '#bcd6f2', 'center', '600');
   }
 
   function drawTitle(state, world) {
@@ -416,17 +436,19 @@ export function createRenderer(canvas) {
     text(TEAMS[0].short, 430, 272, 16, TEAMS[0].shirt, 'center', '800');
     text(TEAMS[1].short, 850, 272, 16, TEAMS[1].shirt, 'center', '800');
     rows.forEach((row, i) => {
-      const y = 298 + i * 24;
+      const y = 298 + i * 22;
       text(row[1], 430, y, 15, '#ffffff', 'center', '700');
       text(row[0], 640, y, 14, '#bcd6f2', 'center', '500');
       text(row[2], 850, y, 15, '#ffffff', 'center', '700');
     });
 
     const top = world.topScorer();
-    if (top) text(`Top scorer: ${top.name} (${TEAMS[top.team].short}) - ${top.count} goal${top.count === 1 ? '' : 's'}`, 640, 474, 16, '#57e389', 'center', '700');
-    const scorerLines = state.scorers.slice(0, 5).map((g) => `${g.minute}' ${g.name} (${TEAMS[g.team].short}) - ${g.label}`);
-    scorerLines.forEach((line, i) => text(line, 640, 498 + i * 19, 13, '#ffffff', 'center', '500'));
-    text('Press R or Enter for a rematch', 640, 602, 15, '#ffd94d', 'center', '700');
+    if (top) text(`Top scorer: ${top.name} (${TEAMS[top.team].short}) - ${top.count} goal${top.count === 1 ? '' : 's'}`, 640, 456, 16, '#57e389', 'center', '700');
+    // Every scorer, all nine a first-to-five match can hold, so the
+    // list always adds up to the score above it.
+    const scorerLines = state.scorers.map((g) => `${g.minute}' ${g.name} (${TEAMS[g.team].short}) - ${g.label}`);
+    scorerLines.forEach((line, i) => text(line, 640, 478 + i * 14, 12, '#ffffff', 'center', '500'));
+    text('Press R or Enter for a rematch', 640, 606, 13, '#ffd94d', 'center', '700');
   }
 
   function draw(state, screen, world, frame) {
@@ -436,13 +458,16 @@ export function createRenderer(canvas) {
     const sorted = [...state.players].sort((a, b) => a.y - b.y);
     for (const player of sorted) drawPlayer(state, player, frame);
     drawBall(state);
+    drawShotLabel(state);
     drawScoreboard(state, world);
     drawGoalBanner(state);
     drawTicker(state);
     if (state.phase === 'kickoff' && screen === SCREEN_PLAY) {
-      panel(430, 252, 420, 74, 12);
-      text(state.half === 1 && state.clock === 0 ? 'KICK OFF' : 'RESTART', 640, 278, 24, '#ffd94d', 'center', '900');
-      text(`${FORMATIONS[state.formationIndex[0]].name} vs ${FORMATIONS[state.formationIndex[1]].name}`, 640, 306, 14, '#ffffff', 'center', '600');
+      // Low and compact, under the deepest formation line, so both shapes
+      // and all ten players stay visible behind it.
+      panel(440, 564, 400, 66, 12);
+      text(state.half === 1 && state.clock === 0 ? 'KICK OFF' : 'RESTART', 640, 588, 24, '#ffd94d', 'center', '900');
+      text(`${FORMATIONS[state.formationIndex[0]].name} vs ${FORMATIONS[state.formationIndex[1]].name}`, 640, 612, 14, '#ffffff', 'center', '600');
     }
     if (state.phase === 'halftime') {
       panel(430, 300, 420, 74, 12);
