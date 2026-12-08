@@ -1,7 +1,8 @@
-// What happens in the seconds after the ball crosses the line: one of three
-// celebrations, a broadcast scorer banner in football language, and a
-// commentary line for the ticker. The world moves the players; the renderer
-// draws the poses named here.
+// What happens in the seconds after the ball crosses the line: one
+// of three celebrations, a broadcast scorer banner in football
+// language, and a commentary line for the ticker. The world moves
+// the players and prices the style; the renderer draws the poses
+// named here and itemises the points beside the scorer.
 
 export const CELEBRATIONS = [
   { id: 'knee-slide', name: 'Knee slide' },
@@ -138,4 +139,16 @@ export function commentaryForChance(random, teamName) {
     `Pressure building from ${teamName}.`,
     `${teamName} shaping a move.`,
   ]);
+}
+
+// The counter the hook warns about: a top-bin attempt that misses
+// springs the break, and the ticker says so while it runs.
+const COUNTER_LINES = [
+  'Counter on! The top-bin gamble leaves them stretched!',
+  'They chased the treble and now the break is on!',
+  'Missed the bins, and here comes the counter!',
+];
+
+export function commentaryForCounter(random, teamName) {
+  return `${random.pick(COUNTER_LINES)} ${teamName} break at pace.`;
 }

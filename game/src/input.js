@@ -1,6 +1,8 @@
-// Keyboard and mouse, translated into one input struct per frame. Movement
-// is WASD or arrows, the mouse aims shots and passes, and every button the
-// title screen promises is read here and nowhere else.
+// Keyboard and mouse, translated into one input struct per frame.
+// Movement is WASD or arrows, the mouse aims shots, and every
+// button the title screen promises is read here and nowhere else.
+// Enter (or a click) advances the cup screens: title to hub, hub
+// to the next fixture, full-time back to the hub.
 
 import { CANVAS } from './config.js';
 import { goalCentreY } from './ai.js';

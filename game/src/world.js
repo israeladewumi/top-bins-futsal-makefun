@@ -1,12 +1,17 @@
-// The match itself: two teams of five, a ball with height, a clock that
-// ends the game, and every rule the screenshots promise. Fixed timestep,
-// seeded randomness, no DOM: the same step function runs in the browser,
-// in the screenshot scenes and in the headless playtest.
+// The match itself: two teams of five, a ball with height, a clock
+// that ends the game, and every rule the screenshots promise. Fixed
+// timestep, seeded randomness, no DOM: the same step function runs
+// in the browser, in the screenshot scenes and in the headless
+// playtest. Beside the goals runs the style score: corner finishes
+// multiply it, first-time strikes double it, and a missed top-bin
+// attempt springs the counter the hook line warns about.
 
 import {
   BALL_FRICTION,
   BALL_RADIUS,
   BROADCAST_MINUTES,
+  COUNTER_SECONDS,
+  COUNTER_SPEED_MULT,
   COURT,
   DIFFICULTIES,
   FIRST_TIME_WINDOW,
@@ -14,7 +19,9 @@ import {
   GOAL,
   GOLDEN_SECONDS,
   HALF_SECONDS,
+  KEEPER_SPEED,
   MATCH_SECONDS,
+  PASS_COOLDOWN_SECONDS,
   PASS_SPEED,
   PLAYER_RADIUS,
   POWER,
@@ -23,7 +30,7 @@ import {
   SPRINT_SPEED,
   STAMINA_MAX,
   TACKLE_RANGE,
-  TEAMS,
+  TEAM_SHOT_COOLDOWN,
   THROUGH_SPEED,
   WIN_GOALS,
 } from './config.js';
@@ -37,7 +44,6 @@ import {
   distance,
   formationHome,
   goalCentreY,
-  laneClearance,
   nearestPlayer,
   opponentsOf,
   teammatesOf,
@@ -45,11 +51,14 @@ import {
 import {
   celebrationForGoal,
   commentaryForChance,
+  commentaryForCounter,
   commentaryForGoal,
   commentaryForMiss,
   commentaryForSave,
   describeGoal,
 } from './celebrations.js';
+import { CLUBS } from './clubs.js';
+import { priceGoal, pricePost } from './style.js';
 
 export const NEUTRAL_INPUT = {
   moveX: 0,
@@ -78,6 +87,10 @@ function freshStats() {
   };
 }
 
+function freshStyle() {
+  return { total: 0, last: null, lastAt: -99 };
+}
+
 export function createWorld(random) {
   const state = {
     phase: 'kickoff',
@@ -87,20 +100,30 @@ export function createWorld(random) {
     golden: false,
     attackDir: [1, -1],
     score: [0, 0],
+    clubIndex: [0, 1],
+    matchLabel: 'TOP BINS CUP',
+    roundId: 'group1',
+    bothAI: false,
     players: [],
     ball: null,
     activeSlot: 4,
     difficultyIndex: 1,
-    formationIndex: [TEAMS[0].formationIndex, TEAMS[1].formationIndex],
+    formationIndex: [CLUBS[0].formationIndex, CLUBS[1].formationIndex],
     stats: [freshStats(), freshStats()],
+    style: [freshStyle(), freshStyle()],
+    counter: { team: -1, t: 0 },
+    shotCd: [0, 0],
     scorers: [],
-    charge: { active: false, value: 0, aimY: goalCentreY(), zone: SHOT_ZONES[2] },
+    goalFacts: [],
+    trailed: [false, false],
+    charge: { active: false, value: 0, aimY: goalCentreY(), zone: SHOT_ZONES[2], firstTime: false },
     lastGoal: null,
     goalCount: 0,
-    ticker: { text: 'Welcome to Top Bins Futsal.', t: 0 },
+    ticker: { text: 'Welcome to the Top Bins Cup.', t: 0 },
     crowd: 0,
     momentum: 0.5,
     aiDecisionT: [0, 0],
+    tick: 0,
     switchT: 0,
     chanceT: 6,
     restart: null,
@@ -109,6 +132,10 @@ export function createWorld(random) {
     winReason: '',
     eventLog: [],
   };
+
+  function club(teamIndex) {
+    return CLUBS[state.clubIndex[teamIndex]];
+  }
 
   function logEvent(text) {
     state.eventLog.push(text);
@@ -120,13 +147,15 @@ export function createWorld(random) {
 
   function makePlayers() {
     const players = [];
-    TEAMS.forEach((team, teamIndex) => {
-      team.players.forEach((person, slot) => {
+    state.clubIndex.forEach((clubIdx, teamIndex) => {
+      CLUBS[clubIdx].players.forEach((person, slot) => {
         players.push({
           team: teamIndex,
           slot,
           name: person.name,
           number: person.number,
+          skin: person.skin,
+          hair: person.hair,
           x: 0,
           y: 0,
           vx: 0,
@@ -134,10 +163,12 @@ export function createWorld(random) {
           facing: teamIndex === 0 ? 0 : Math.PI,
           stamina: STAMINA_MAX,
           tackleCd: 0,
+          passCd: 0,
           slideT: 0,
           stumbleT: 0,
           gainedAt: -10,
           receivedPass: false,
+          gainedVia: null,
           diveTargetY: goalCentreY(),
           diveT: 0,
           celebT: 0,
@@ -179,6 +210,7 @@ export function createWorld(random) {
     };
     pivot.gainedAt = state.clock;
     pivot.receivedPass = false;
+    pivot.gainedVia = null;
     if (kickoffTeam === 0) state.activeSlot = 4;
     state.phase = 'kickoff';
     state.phaseT = 0;
@@ -186,14 +218,26 @@ export function createWorld(random) {
 
   function reset(options = {}) {
     state.difficultyIndex = options.difficultyIndex ?? 1;
-    state.formationIndex = [options.homeFormation ?? TEAMS[0].formationIndex, TEAMS[1].formationIndex];
+    state.clubIndex = [options.clubHome ?? 0, options.clubAway ?? 1];
+    state.matchLabel = options.matchLabel ?? 'TOP BINS CUP';
+    state.roundId = options.roundId ?? 'group1';
+    state.bothAI = Boolean(options.bothAI);
+    state.formationIndex = [
+      options.homeFormation ?? CLUBS[state.clubIndex[0]].formationIndex,
+      options.awayFormation ?? CLUBS[state.clubIndex[1]].formationIndex,
+    ];
     state.clock = 0;
     state.half = 1;
     state.golden = false;
     state.attackDir = [1, -1];
     state.score = [0, 0];
     state.stats = [freshStats(), freshStats()];
+    state.style = [freshStyle(), freshStyle()];
+    state.counter = { team: -1, t: 0 };
+    state.shotCd = [0, 0];
     state.scorers = [];
+    state.goalFacts = [];
+    state.trailed = [false, false];
     state.goalCount = 0;
     state.lastGoal = null;
     state.winner = null;
@@ -203,7 +247,7 @@ export function createWorld(random) {
     state.momentum = 0.5;
     state.players = makePlayers();
     resetPositions(0);
-    setTicker(`${TEAMS[0].name} in the ${FORMATIONS[state.formationIndex[0]].name}, ${TEAMS[1].name} in the ${FORMATIONS[state.formationIndex[1]].name}.`);
+    setTicker(`${state.matchLabel}: ${club(0).name} in the ${FORMATIONS[state.formationIndex[0]].name}, ${club(1).name} in the ${FORMATIONS[state.formationIndex[1]].name}.`);
     logEvent('MATCH_START');
   }
 
@@ -240,9 +284,11 @@ export function createWorld(random) {
     player.gainedAt = state.clock;
     player.receivedPass = Boolean(fromPass);
     player.facing = state.attackDir[player.team] > 0 ? 0 : Math.PI;
+    player.gainedVia = previousPass && previousPass.to === player
+      ? { through: Boolean(previousPass.through), returnBall: Boolean(previousPass.returnBall), at: state.clock }
+      : null;
     if (previousPass && previousPass.to === player) {
-      const last = state.lastPassBy;
-      if (last && last.from === player && last.to === previousPass.from && state.clock - last.at < 3.2) {
+      if (previousPass.returnBall) {
         state.stats[player.team].oneTwos += 1;
         setTicker('Lovely one-two!');
         logEvent('ONE_TWO');
@@ -255,7 +301,6 @@ export function createWorld(random) {
   function executePass(passer, target, through) {
     if (!target) return;
     const ball = state.ball;
-    const attackX = attackGoalX(state, passer.team);
     let tx = target.x;
     let ty = target.y;
     if (through) {
@@ -273,23 +318,34 @@ export function createWorld(random) {
     const dy = ty - ball.y;
     const len = Math.max(1, Math.hypot(dx, dy));
     const speed = through ? THROUGH_SPEED : PASS_SPEED;
+    // A return ball is the second pass of a one-two: the passer just
+    // received it from the player now getting it back.
+    const last = state.lastPassBy;
+    const returnBall = Boolean(last && last.to === passer && last.from === target && state.clock - last.at < 2);
     ball.vx = (dx / len) * speed;
     ball.vy = (dy / len) * speed;
     ball.owner = null;
     ball.shot = null;
-    ball.pass = { from: passer, to: target, through, at: state.clock };
+    ball.pass = { from: passer, to: target, through, returnBall, at: state.clock };
     ball.lastTouch = passer.team;
     state.stats[passer.team].passes += 1;
     if (through) state.stats[passer.team].throughBalls += 1;
+    passer.passCd = PASS_COOLDOWN_SECONDS;
     passer.facing = Math.atan2(dy, dx);
-    if (passer.team === 0) {
-      // After a one-two pass the passer is the return option: keep control
-      // with the receiver, who the human now steers.
-      state.activeSlot = target.slot;
-    }
+    if (passer.team === 0) state.activeSlot = target.slot;
   }
 
-  function executeShot(shooter, power, aimY) {
+  // The assist behind a shot: the pass that put the shooter in, if it
+  // was recent enough to have made the chance.
+  function assistFor(shooter) {
+    const via = shooter.gainedVia;
+    if (!via || state.clock - via.at > 3.5) return null;
+    if (via.returnBall) return 'one-two';
+    if (via.through) return 'through';
+    return null;
+  }
+
+  function executeShot(shooter, power, aimY, chargeFirstTime) {
     const ball = state.ball;
     const difficulty = DIFFICULTIES[state.difficultyIndex];
     const goalX = attackGoalX(state, shooter.team);
@@ -298,12 +354,21 @@ export function createWorld(random) {
     const inSweet = power >= POWER.sweetLo && power <= POWER.sweetHi;
     const pressure = nearestPlayer(opponentsOf(state, shooter), shooter);
     const pressureDist = pressure ? distance(pressure, shooter) : Infinity;
-    const firstTime = shooter.receivedPass && state.clock - shooter.gainedAt < FIRST_TIME_WINDOW;
+    const firstTime = chargeFirstTime !== undefined
+      ? Boolean(chargeFirstTime)
+      : shooter.receivedPass && state.clock - shooter.gainedAt < FIRST_TIME_WINDOW;
 
-    let errorScale = inSweet ? 0.018 : 0.05 + Math.abs(power - 0.68) * 0.16;
-    if (pressureDist < 45) errorScale += 0.02;
-    if (firstTime) errorScale *= 0.55;
-    if (shooter.team === 1) errorScale += difficulty.shotError * 0.4;
+    let errorScale = inSweet ? 0.024 : 0.045 + Math.abs(power - 0.68) * 0.15;
+    if (pressureDist < 45) errorScale += 0.018;
+    // Longer shots wander more: efforts from range drag wide or
+    // climb, close finishes stay true.
+    const shotDistance = Math.hypot(goalX - ball.x, centreY - ball.y);
+    errorScale += Math.max(0, (shotDistance - 210) / 500) * 0.035;
+    if (firstTime) errorScale *= 0.6;
+    // The difficulty's shot error handicaps the AI side against a
+    // human; in AI-against-AI matches both sides share it, so the
+    // balance harness measures the tactics, not the handicap.
+    if (shooter.team === 1 || state.bothAI) errorScale += difficulty.shotError * 0.45;
 
     const skied = power >= POWER.skyAt;
     const targetY = centreY + zone.across * GOAL.mouth + random.range(-1, 1) * errorScale * GOAL.mouth;
@@ -311,13 +376,13 @@ export function createWorld(random) {
     const dx = goalX - ball.x;
     const dy = targetY - ball.y;
     const len = Math.max(1, Math.hypot(dx, dy));
-    const speed = 520 + power * 500;
+    const speed = 510 + power * 460;
     ball.vx = (dx / len) * speed;
     ball.vy = (dy / len) * speed;
     ball.z = 0.02;
-    // Height is set so the ball is at its peak as it reaches the goal line:
-    // top-bin shots arrive high, placed shots arrive low, and an
-    // overcharged shot arrives over the bar.
+    // Height is set so the ball is at its peak as it reaches the goal
+    // line: top-bin shots arrive high, placed shots arrive low, and
+    // an overcharged shot arrives over the bar.
     const flightTime = len / speed;
     ball.vz = (peak + 1.7 * flightTime * flightTime) / flightTime;
     ball.owner = null;
@@ -332,23 +397,44 @@ export function createWorld(random) {
       targetY,
       keeperWrongWay: false,
       deflection: false,
+      assist: assistFor(shooter),
       at: state.clock,
     };
     state.stats[shooter.team].shots += 1;
+    state.shotCd[shooter.team] = TEAM_SHOT_COOLDOWN;
 
-    // The keeper reads the shot: skill shrinks the reading error, corner
-    // placement stretches it, and a first-time strike gives the keeper
-    // less time to set. The dive itself starts after a reaction delay.
+    // The keeper reads the shot: skill shrinks the reading error,
+    // corner placement stretches it, and a first-time strike gives
+    // the keeper less time to set. The dive itself starts after a
+    // reaction delay.
     const keeper = state.players.find((p) => p.team !== shooter.team && p.slot === 0);
-    const cornerFactor = 0.7 + Math.abs(zone.across) * 1.1;
-    const readError = (1 - difficulty.keeperSkill) * GOAL.mouth * random.range(-0.5, 0.5) * cornerFactor * (firstTime ? 1.5 : 1);
+    const cornerFactor = 0.72 + Math.abs(zone.across) * 0.95;
+    const readError = (1 - difficulty.keeperSkill) * GOAL.mouth * random.range(-0.40, 0.40) * cornerFactor * (firstTime ? 1.35 : 1);
     keeper.diveTargetY = clamp(targetY + readError, centreY - GOAL.mouth * 0.55, centreY + GOAL.mouth * 0.55);
     keeper.diveT = 0;
-    keeper.diveDelay = difficulty.reaction * 0.25 * (firstTime ? 1.4 : 1);
+    keeper.diveDelay = difficulty.reaction * 0.22 * (firstTime ? 1.3 : 1);
     shooter.facing = Math.atan2(dy, dx);
     state.charge.active = false;
     state.charge.value = 0;
     logEvent(`SHOT team=${shooter.team} power=${power.toFixed(2)} zone=${zone.label}`);
+  }
+
+  // A top-bin attempt that does not go in springs the counter: the
+  // defending team gets pace and pressing for a few seconds while the
+  // shooting team is stretched. This is the price of the treble.
+  function resolveShotMiss(shot, outcome) {
+    if (!shot) return;
+    if (outcome === 'post') {
+      const priced = pricePost();
+      state.style[shot.team].total += priced.total;
+      state.style[shot.team].last = priced;
+      state.style[shot.team].lastAt = state.clock;
+    }
+    if (shot.zoneLabel === 'top bins') {
+      state.counter = { team: 1 - shot.team, t: COUNTER_SECONDS };
+      logEvent(`COUNTER_ON team=${1 - shot.team} via=${outcome}`);
+      setTicker(commentaryForCounter(random, club(1 - shot.team).name));
+    }
   }
 
   function executeTackle(defender) {
@@ -364,14 +450,14 @@ export function createWorld(random) {
     const behindBy = (defender.x - carrier.x) * state.attackDir[carrier.team];
     const inFront = behindBy > -6;
     state.stats[defender.team].tackles += 1;
-    if (behindBy < -14 && random.chance(0.30)) {
+    if (behindBy < -14 && random.chance(0.28)) {
       state.stats[defender.team].fouls += 1;
       setTicker(`Foul by ${defender.name}. Free kick.`);
       logEvent('FOUL');
       beginRestart(carrier.team, carrier.x, carrier.y, 'free-kick');
       return;
     }
-    const winChance = inFront ? 0.72 : 0.45;
+    const winChance = inFront ? 0.66 : 0.42;
     if (random.chance(winChance)) {
       carrier.stumbleT = 0.45;
       gainPossession(defender, false);
@@ -409,30 +495,52 @@ export function createWorld(random) {
     const scoringTeam = shot.team;
     state.score[scoringTeam] += 1;
     state.stats[scoringTeam].onTarget += 1;
+    if (state.score[0] < state.score[1]) state.trailed[0] = true;
+    if (state.score[1] < state.score[0]) state.trailed[1] = true;
     const keeper = state.players.find((p) => p.team !== scoringTeam && p.slot === 0);
     shot.keeperWrongWay = Math.sign(keeper.diveTargetY - goalCentreY()) !== Math.sign(ball.y - goalCentreY())
       && Math.abs(ball.y - goalCentreY()) > GOAL.mouth * 0.18;
     const label = describeGoal(shot);
     const scorer = shot.shooter;
+    const priced = priceGoal(shot, shot.assist || null);
+    state.style[scoringTeam].total += priced.total;
+    state.style[scoringTeam].last = priced;
+    state.style[scoringTeam].lastAt = state.clock;
+    const minute = broadcastMinute();
     state.scorers.push({
       team: scoringTeam,
       name: scorer.name,
       number: scorer.number,
-      minute: broadcastMinute(),
+      minute,
       label,
+      zoneLabel: shot.zoneLabel,
+      styleTotal: priced.total,
+      styleParts: priced.parts,
+    });
+    state.goalFacts.push({
+      team: scoringTeam,
+      scorerName: scorer.name,
+      zoneLabel: shot.zoneLabel,
+      firstTime: Boolean(shot.firstTime),
+      wrongWay: Boolean(shot.keeperWrongWay),
+      minute,
+      styleTotal: priced.total,
     });
     state.goalCount += 1;
     state.lastGoal = {
       team: scoringTeam,
       scorer,
-      minute: broadcastMinute(),
+      minute,
       label,
+      zoneLabel: shot.zoneLabel,
+      style: priced,
+      assist: shot.assist || null,
       celebration: celebrationForGoal(state.goalCount - 1),
       score: [...state.score],
     };
     state.crowd = 1;
     setTicker(commentaryForGoal(random, scorer.name, shot));
-    logEvent(`GOAL team=${scoringTeam} scorer=${scorer.name} minute=${broadcastMinute()} label=${label} score=${state.score[0]}-${state.score[1]}`);
+    logEvent(`GOAL team=${scoringTeam} scorer=${scorer.name} minute=${minute} label=${label} style=${priced.total} score=${state.score[0]}-${state.score[1]}`);
     ball.shot = null;
     state.phase = 'goal';
     state.phaseT = 0;
@@ -446,8 +554,8 @@ export function createWorld(random) {
     if (state.score[0] > state.score[1]) state.winner = 0;
     else if (state.score[1] > state.score[0]) state.winner = 1;
     else state.winner = null;
-    logEvent(`FULLTIME score=${state.score[0]}-${state.score[1]} reason=${reason}`);
-    setTicker(state.winner === null ? 'Full-time. It ends level.' : `Full-time. ${TEAMS[state.winner].name} win it.`);
+    logEvent(`FULLTIME score=${state.score[0]}-${state.score[1]} reason=${reason} style=${state.style[0].total}-${state.style[1].total}`);
+    setTicker(state.winner === null ? 'Full-time. It ends level.' : `Full-time. ${club(state.winner).name} win it.`);
   }
 
   function checkClock() {
@@ -455,7 +563,7 @@ export function createWorld(random) {
     if (state.half === 1 && state.clock >= HALF_SECONDS) {
       state.phase = 'halftime';
       state.phaseT = 0;
-      setTicker(`Half-time: ${TEAMS[0].short} ${state.score[0]} - ${state.score[1]} ${TEAMS[1].short}.`);
+      setTicker(`Half-time: ${club(0).short} ${state.score[0]} - ${state.score[1]} ${club(1).short}. Style ${state.style[0].total} - ${state.style[1].total}.`);
       logEvent('HALFTIME');
       return;
     }
@@ -483,8 +591,11 @@ export function createWorld(random) {
     const dist = Math.hypot(dx, dy);
     const wantsSprint = sprint && player.stamina > 4 && dist > 24;
     let speed = wantsSprint ? SPRINT_SPEED : RUN_SPEED;
-    if (player.team === 1) speed *= DIFFICULTIES[state.difficultyIndex].aiSpeed;
-    if (player.slot === 0) speed = Math.min(speed, 250);
+    // Against a human the difficulty scales the AI side's legs; in
+    // AI-against-AI matches both sides share the scale.
+    if (player.team === 1 || state.bothAI) speed *= DIFFICULTIES[state.difficultyIndex].aiSpeed;
+    if (state.counter.team === player.team && state.counter.t > 0) speed *= COUNTER_SPEED_MULT;
+    if (player.slot === 0) speed = Math.min(speed, KEEPER_SPEED);
     if (player.slideT > 0) speed *= 0.35;
     speed *= 0.72 + (player.stamina / STAMINA_MAX) * 0.28;
     if (dist > 4) {
@@ -523,7 +634,7 @@ export function createWorld(random) {
     if (!active) return;
     if (input.formationCycle) {
       state.formationIndex[0] = (state.formationIndex[0] + 1) % FORMATIONS.length;
-      setTicker(`${TEAMS[0].name} switch to the ${FORMATIONS[state.formationIndex[0]].name}.`);
+      setTicker(`${club(0).name} switch to the ${FORMATIONS[state.formationIndex[0]].name}.`);
     }
     if (input.switchPlayer) {
       const outfield = state.players.filter((p) => p.team === 0 && p.slot > 0 && p.slot !== state.activeSlot);
@@ -543,12 +654,17 @@ export function createWorld(random) {
         return;
       }
       if (input.shootHeld) {
+        if (!state.charge.active) {
+          // The first-time window is judged as the charge starts, so
+          // a cutback met promptly still counts as first time.
+          state.charge.firstTime = active.receivedPass && state.clock - active.gainedAt < FIRST_TIME_WINDOW;
+        }
         state.charge.active = true;
         state.charge.aimY = input.aimY;
         state.charge.zone = zoneForAim(input.aimY);
       }
       if (input.shootReleased && state.charge.active) {
-        executeShot(active, state.charge.value, input.aimY);
+        executeShot(active, state.charge.value, input.aimY, state.charge.firstTime);
         return;
       }
     } else {
@@ -622,9 +738,11 @@ export function createWorld(random) {
           ball.vy += (ball.y < postY ? -60 : 60);
           if (ball.shot) {
             state.stats[ball.shot.team].onTarget += 1;
+            const shot = ball.shot;
             ball.shot = null;
             setTicker(commentaryForMiss(random, 'post'));
             logEvent('POST');
+            resolveShotMiss(shot, 'post');
           }
           ball.x += ball.vx * dt * 2;
         }
@@ -639,7 +757,9 @@ export function createWorld(random) {
       const defendingTeam = crossingRight ? (state.attackDir[0] > 0 ? 1 : 0) : (state.attackDir[0] > 0 ? 0 : 1);
       const keeper = state.players.find((p) => p.team === defendingTeam && p.slot === 0);
       if (inMouth && ball.z <= GOAL.barHeight) {
-        const reach = Math.max(15, 36 - ball.z * 17);
+        // Keeper reach shrinks as the ball rises: placed finishes are
+        // reachable, top-bin finishes mostly are not.
+        const reach = Math.max(16, 43 - ball.z * 19.5);
         if (Math.abs(ball.y - keeper.y) < reach) {
           state.stats[shot.team].onTarget += 1;
           ball.shot = null;
@@ -648,6 +768,7 @@ export function createWorld(random) {
           ball.x = crossingRight ? rightGoalX - 12 : leftGoalX + 12;
           setTicker(commentaryForSave(random));
           logEvent('SAVE');
+          resolveShotMiss(shot, 'save');
           return;
         }
         scoreGoal(shot);
@@ -657,13 +778,15 @@ export function createWorld(random) {
         setTicker(commentaryForMiss(random, 'over'));
         logEvent('OVER_BAR');
         ball.shot = null;
+        resolveShotMiss(shot, 'over');
         beginRestart(defendingTeam, defendingTeam === 0 ? COURT.x + 60 : COURT.x + COURT.width - 60, centreY, 'goal-kick');
         return;
       }
-      // Wide of the post: goal kick, unless it was on target height-wise.
+      // Wide of the post: goal kick.
       setTicker(commentaryForMiss(random, 'wide'));
       logEvent('WIDE');
       ball.shot = null;
+      resolveShotMiss(shot, 'wide');
       beginRestart(defendingTeam, defendingTeam === 0 ? COURT.x + 60 : COURT.x + COURT.width - 60, centreY, 'goal-kick');
       return;
     }
@@ -671,7 +794,7 @@ export function createWorld(random) {
       // A loose ball trickling over the line still counts.
       const scoringTeam = crossingRight ? (state.attackDir[0] > 0 ? 0 : 1) : (state.attackDir[0] > 0 ? 1 : 0);
       const scorer = nearestPlayer(state.players.filter((p) => p.team === scoringTeam && p.slot > 0), ball);
-      scoreGoal({ team: scoringTeam, shooter: scorer, zoneLabel: 'bundled in', firstTime: false, keeperWrongWay: false, deflection: true });
+      scoreGoal({ team: scoringTeam, shooter: scorer, zoneLabel: 'bundled in', firstTime: false, keeperWrongWay: false, deflection: true, assist: null });
       return;
     }
 
@@ -694,36 +817,50 @@ export function createWorld(random) {
       return;
     }
 
-    // Control and interceptions. A fast shot can only be blocked or saved;
-    // a pass can be cut out by anyone who gets to it first. Restarts and
-    // celebrations never hand the ball over early.
+    // Control and interceptions. A fast shot can only be blocked or
+    // saved; a pass can be cut out by anyone who gets to it first.
+    // The nearest player to the ball acts first, so loose balls are
+    // won on distance, not on which team is listed first. Restarts
+    // and celebrations never hand the ball over early.
     if (state.phase !== 'play') return;
     const speed = Math.hypot(ball.vx, ball.vy);
-    for (const player of state.players) {
-      if (player.stumbleT > 0) continue;
-      const dist = distance(player, ball);
-      if (dist > PLAYER_RADIUS + BALL_RADIUS + 4) continue;
+    const contenders = state.players
+      .filter((player) => player.stumbleT <= 0)
+      .map((player) => ({ player, dist: distance(player, ball) }))
+      .sort((a, b) => a.dist - b.dist);
+    for (const { player, dist } of contenders) {
       if (ball.shot) {
+        // A shot cannot be blocked in the first instant off the boot,
+        // and only a defender whose body is truly in the lane (not
+        // merely near it) gets the block: most efforts reach the
+        // keeper, as they should.
+        const shotAge = state.clock - ball.shot.at;
+        if (shotAge < 0.08 || dist > PLAYER_RADIUS * 0.95 + BALL_RADIUS) continue;
         if (player.slot === 0 && player.team !== ball.shot.team && ball.z < 1.1) {
           state.stats[ball.shot.team].onTarget += 1;
+          const shot = ball.shot;
           ball.shot = null;
           ball.vx = -ball.vx * 0.3;
           // Parry it wide, away from the tap-in zone.
           ball.vy = (ball.y < goalCentreY() ? -1 : 1) * random.range(210, 330);
           setTicker(commentaryForSave(random));
           logEvent('SAVE_CLOSE');
+          resolveShotMiss(shot, 'save');
           return;
         }
-        if (player.team !== ball.shot.team && ball.z < 0.5) {
+        if (player.team !== ball.shot.team && ball.z < 0.46) {
+          const shot = ball.shot;
           ball.shot.deflection = true;
           ball.vx *= 0.35;
           ball.vy += random.range(-120, 120);
           ball.shot = null;
           logEvent('BLOCK');
+          resolveShotMiss(shot, 'block');
           return;
         }
         continue;
       }
+      if (dist > PLAYER_RADIUS + BALL_RADIUS + 4) continue;
       if (speed < 560) {
         const fromPass = ball.pass && ball.pass.to === player;
         gainPossession(player, fromPass);
@@ -750,8 +887,8 @@ export function createWorld(random) {
     } else {
       movePlayer(scorer, scorer.x, scorer.y, false, dt);
     }
-    // Teammates join the scorer for every celebration; the beaten team
-    // walks back to its shape.
+    // Teammates join the scorer for every celebration; the beaten
+    // team walks back to its shape.
     for (const mate of teammatesOf(state, scorer)) {
       const ringX = scorer.x + Math.cos(mate.slot * 1.7) * 42;
       const ringY = scorer.y + Math.sin(mate.slot * 1.7) * 42;
@@ -760,8 +897,9 @@ export function createWorld(random) {
     for (const player of state.players) {
       if (player.team !== scorer.team) movePlayer(player, formationHome(state, player).x, formationHome(state, player).y, false, dt);
     }
-    // The ball settles in the net: strong friction, and clamped inside
-    // the goal mouth so it stays visible behind the celebration.
+    // The ball settles in the net: strong friction, and clamped
+    // inside the goal mouth so it stays visible behind the
+    // celebration.
     const ball = state.ball;
     ball.x += ball.vx * dt;
     ball.y += ball.vy * dt;
@@ -778,8 +916,12 @@ export function createWorld(random) {
     state.crowd = Math.max(0, state.crowd - dt * 0.22);
     state.aiDecisionT[0] = Math.max(0, state.aiDecisionT[0] - dt);
     state.aiDecisionT[1] = Math.max(0, state.aiDecisionT[1] - dt);
+    state.shotCd[0] = Math.max(0, state.shotCd[0] - dt);
+    state.shotCd[1] = Math.max(0, state.shotCd[1] - dt);
+    state.counter.t = Math.max(0, state.counter.t - dt);
     for (const player of state.players) {
       player.tackleCd = Math.max(0, player.tackleCd - dt);
+      player.passCd = Math.max(0, player.passCd - dt);
       player.slideT = Math.max(0, player.slideT - dt);
       player.stumbleT = Math.max(0, player.stumbleT - dt);
       player.diveT += dt;
@@ -811,7 +953,7 @@ export function createWorld(random) {
         state.half = 2;
         state.attackDir = [-1, 1];
         resetPositions(1);
-        setTicker('Second half. Northfield kick off.');
+        setTicker(`Second half. ${club(1).name} kick off.`);
       }
       return;
     }
@@ -844,10 +986,16 @@ export function createWorld(random) {
       state.charge.zone = zoneForAim(input.aimY);
     }
 
-    moveActivePlayer(input, dt);
-    handlePlayerActions(input);
+    if (!state.bothAI) {
+      moveActivePlayer(input, dt);
+      handlePlayerActions(input);
+    }
 
-    for (const teamIndex of [0, 1]) {
+    // The teams take turns moving first, alternating every tick, so
+    // neither side owns the first step of every race for the ball.
+    state.tick += 1;
+    const teamOrder = state.tick % 2 === 0 ? [0, 1] : [1, 0];
+    for (const teamIndex of teamOrder) {
       const intents = decideTeam(state, teamIndex, random);
       for (const [player, intent] of intents) {
         movePlayer(player, intent.tx, intent.ty, intent.sprint, dt);
@@ -855,20 +1003,21 @@ export function createWorld(random) {
       }
     }
 
-    // The keeper of the defending team dives across the shot's path.
     updateBall(dt);
     integratePlayers(dt);
 
-    // Auto-switch: the human always steers the carrier, or the nearest
-    // defender when Northfield have it.
-    state.switchT -= dt;
-    if (state.switchT <= 0) {
-      state.switchT = 0.25;
-      const owner = state.ball.owner;
-      if (owner && owner.team === 0 && owner.slot > 0) state.activeSlot = owner.slot;
-      else if (owner && owner.team === 1) {
-        const nearest = nearestPlayer(state.players.filter((p) => p.team === 0 && p.slot > 0), owner);
-        if (nearest) state.activeSlot = nearest.slot;
+    // Auto-switch: the human always steers the carrier, or the
+    // nearest defender when the opponents have it.
+    if (!state.bothAI) {
+      state.switchT -= dt;
+      if (state.switchT <= 0) {
+        state.switchT = 0.25;
+        const owner = state.ball.owner;
+        if (owner && owner.team === 0 && owner.slot > 0) state.activeSlot = owner.slot;
+        else if (owner && owner.team === 1) {
+          const nearest = nearestPlayer(state.players.filter((p) => p.team === 0 && p.slot > 0), owner);
+          if (nearest) state.activeSlot = nearest.slot;
+        }
       }
     }
 
@@ -882,7 +1031,7 @@ export function createWorld(random) {
     if (state.chanceT <= 0) {
       state.chanceT = random.range(7, 13);
       const owner = state.ball.owner;
-      if (owner) setTicker(commentaryForChance(random, TEAMS[owner.team].name));
+      if (owner) setTicker(commentaryForChance(random, club(owner.team).name));
     }
   }
 
@@ -933,7 +1082,37 @@ export function createWorld(random) {
     return best;
   }
 
+  // The facts the medal wall judges, for one team of this match.
+  function matchFacts(teamIndex = 0) {
+    const mine = state.goalFacts.filter((g) => g.team === teamIndex);
+    const byScorer = new Map();
+    for (const goal of mine) byScorer.set(goal.scorerName, (byScorer.get(goal.scorerName) || 0) + 1);
+    const firstGoal = state.goalFacts[0];
+    const winningGoal = state.winner === teamIndex
+      ? [...state.goalFacts].reverse().find((g) => g.team === teamIndex)
+      : null;
+    return {
+      won: state.winner === teamIndex,
+      goalsFor: state.score[teamIndex],
+      conceded: state.score[1 - teamIndex],
+      scoredFirst: Boolean(firstGoal && firstGoal.team === teamIndex),
+      topBinGoals: mine.filter((g) => g.zoneLabel === 'top bins').length,
+      firstTimeGoals: mine.filter((g) => g.firstTime).length,
+      farPostGoals: mine.filter((g) => g.zoneLabel === 'far post').length,
+      wrongWayGoals: mine.filter((g) => g.wrongWay).length,
+      bestScorerGoals: byScorer.size ? Math.max(...byScorer.values()) : 0,
+      tackles: state.stats[teamIndex].tackles,
+      passes: state.stats[teamIndex].passes,
+      oneTwos: state.stats[teamIndex].oneTwos,
+      throughBalls: state.stats[teamIndex].throughBalls,
+      trailed: state.trailed[teamIndex],
+      winningGoalMinute: winningGoal ? winningGoal.minute : 0,
+      winReason: state.winReason,
+      stylePoints: state.style[teamIndex].total,
+    };
+  }
+
   reset();
 
-  return { state, reset, step, broadcastMinute, possessionPercent, topScorer, zoneForAim };
+  return { state, reset, step, broadcastMinute, possessionPercent, topScorer, zoneForAim, matchFacts };
 }

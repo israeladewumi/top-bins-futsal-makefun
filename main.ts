@@ -1,4 +1,4 @@
-// Top Bins Futsal hand-in (Node 22, standard library only).
+// Top Bins Cup hand-in (Node 22, standard library only).
 // The entry is the game/ folder beside this file: plain static files a
 // desktop browser loads offline, no library and no network request. This
 // program copies game/ and screenshots/ to /output and writes
